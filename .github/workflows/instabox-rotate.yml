@@ -1,0 +1,64 @@
+name: InstaBox Rotate
+
+on:
+  workflow_dispatch:
+
+jobs:
+  rotate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Install InstaBox CLI
+        run: |
+          curl -fsSL https://get.instabox.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Suspend → Resume with retry
+        env:
+          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+          MACHINE_ID: ${{ secrets.INSTABOX_MACHINE_ID }}
+        run: |
+          set -u
+          log() { echo "[$(date '+%T')] $*"; }
+
+          state() {
+            instabox get "$MACHINE_ID" --json 2>/dev/null \
+              | sed -n 's/.*"state":"\([^"]*\)".*/\1/p' | head -n1
+          }
+
+          log "current state: $(state)"
+
+          # suspend try (retry ladder: 0, 2, 4, 6, 8 min)
+          for i in 1 2 3 4 5; do
+            log "suspend try #$i"
+            if instabox suspend "$MACHINE_ID" --no-wait; then
+              log "suspend accepted"
+              break
+            fi
+            if [ "$i" -lt 5 ]; then
+              log "retry 2 min baad"
+              sleep 120
+            fi
+          done
+
+          sleep 5
+
+          # resume / wake loop: har 30 sec, max 20 min
+          for i in $(seq 1 40); do
+            s=$(state)
+            log "state=$s ; wake/resume try #$i"
+
+            if [ "$s" = "running" ]; then
+              log "machine running"
+              exit 0
+            fi
+
+            # user-suspended machine ke liye resume
+            instabox resume "$MACHINE_ID" --no-wait >/dev/null 2>&1 || true
+
+            sleep 30
+          done
+
+          log "wake loop timeout"
+          exit 1
