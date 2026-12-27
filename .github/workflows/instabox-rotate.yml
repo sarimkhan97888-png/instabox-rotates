@@ -54,7 +54,6 @@ jobs:
               exit 0
             fi
 
-            # user-suspended machine ke liye resume
             instabox resume "$MACHINE_ID" --no-wait >/dev/null 2>&1 || true
 
             sleep 30
